@@ -111,6 +111,15 @@
           <span>10</span><span id="topkLabel">{{ ui.topk if ui else 100 }}</span><span>2500</span>
         </div>
       </div>
+      <div class="search-section">
+      <input id="ocrQuery" class="form-control" type="text"
+            placeholder="Nhập từ khóa OCR (ví dụ: canh sat, bo cong thuong...)">
+        <button id="btnSearchOCR" class="btn btn-primary mt-2" onclick="searchOCRQuery()">🔍 Search OCR</button>
+      </div>
+
+    <hr>
+    <!-- Kết quả OCR sẽ hiển thị tại đây -->
+    <div id="ocrResults" class="grid grid-cols-5 gap-2"></div>
     </aside>
 
     <!-- ===== CENTER: Kết quả / ALLFRAMES ===== -->
@@ -258,6 +267,11 @@
                 class="px-4 py-2 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white font-medium">
           Submit
         </button>
+        <button id="btnPreviewAPI"
+        class="px-3 py-2 rounded-md bg-slate-200 hover:bg-slate-300 text-slate-800 font-medium">
+          Preview
+        </button>
+
         <span id="csvFilenameHint" class="ml-2 text-sm text-slate-500"></span>
       </div>
     </aside>

@@ -8,6 +8,43 @@
 /* =========================================================================
  * (A) TIỆN ÍCH CHUNG
  * ========================================================================= */
+// ===================== API AIC25 =====================
+const AIC25_BASE = "https://eventretrieval.oj.io.vn/api/v2";
+const AIC25_USER = "team048";  // username mặc định
+const AIC25_PASS = "4XMq6w2vMQ";         // password mặc định
+/** Login -> fetch Evaluation -> Submit Answer */
+async function submitViaAPI(submissionType, bodyPayload) {
+  try {
+    // Step 1: Login
+    const loginRes = await fetch(`${AIC25_BASE}/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: AIC25_USER, password: AIC25_PASS })
+    });
+    const loginData = await loginRes.json();
+    if (!loginRes.ok) throw new Error(loginData.description || "Login failed");
+    const sessionId = loginData.sessionId;
+
+    // Step 2: Fetch Evaluation
+    const evalRes = await fetch(`${AIC25_BASE}/client/evaluation/list?session=${sessionId}`);
+    const evalList = await evalRes.json();
+    const active = evalList.find(e => e.type === "SYNCHRONOUS" && e.status === "ACTIVE");
+    if (!active) throw new Error("No active evaluation found");
+    const evalId = active.id
+
+    // Step 3: Submit Answer
+    const submitRes = await fetch(`${AIC25_BASE}/submit/${evalId}?session=${sessionId}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(bodyPayload)
+    });
+    const text = await submitRes.text();
+    alert(`✅ ${submissionType} submitted: ${submitRes.status}\n\n${text}`);
+  } catch (err) {
+    alert(`❌ ${submissionType} failed: ${err.message}`);
+  }
+}
+// =====================================================
 
 /** Form tìm kiếm để build URL Find Similar giữ tham số hiện tại */
 const searchForm = document.querySelector('form[action*="textsearch"]');
@@ -178,7 +215,8 @@ function wireModeTabs() {
 
 const KIS_ROWS_KEY   = 'kis_rows';
 const KIS_FNAME_KEY  = 'kis_fname';
-const KIS_MAX_LINES  = 100;
+// Giới hạn đơn dòng: chỉ cho phép 1 dòng nộp
+const KIS_MAX_LINES  = 1;
 
 function kis_rows_get() { try { return JSON.parse(localStorage.getItem(KIS_ROWS_KEY)||'[]'); } catch { return []; } }
 function kis_rows_set(a) { localStorage.setItem(KIS_ROWS_KEY, JSON.stringify((a||[]).slice(0,KIS_MAX_LINES))); syncAddedCounter(); }
@@ -186,9 +224,14 @@ function kis_fname_get() { return localStorage.getItem(KIS_FNAME_KEY) || 'submit
 function kis_fname_set(n){ localStorage.setItem(KIS_FNAME_KEY, String(n||'').trim()); }
 
 function kis_addLine(vcode, frameIdx) {
+  // Chuyển sang chỉ 1 dòng: nếu đã có dòng thì thay thế, không báo lỗi
   const rows = kis_rows_get();
-  if (rows.length >= KIS_MAX_LINES) return false;
-  rows.push({ vcode:String(vcode).trim(), frame_idx: parseInt(frameIdx,10)||0 });
+  const newRow = { vcode:String(vcode).trim(), frame_idx: parseInt(frameIdx,10)||0 };
+  if (rows.length === 0) {
+    rows.push(newRow);
+  } else {
+    rows[0] = newRow; // thay thế dòng hiện có
+  }
   kis_rows_set(rows);
   return true;
 }
@@ -300,16 +343,22 @@ async function kis_submit() {
  * ========================================================================= */
 
 const QA_ROWS_KEY  = 'qa_rows';
-const QA_MAX_LINES = 100;
+// Chỉ cho phép 1 dòng Q&A
+const QA_MAX_LINES = 1;
 
 function qa_rows_get(){ try { return JSON.parse(localStorage.getItem(QA_ROWS_KEY)||'[]'); } catch { return []; } }
 function qa_rows_set(a){ localStorage.setItem(QA_ROWS_KEY, JSON.stringify((a||[]).slice(0, QA_MAX_LINES))); syncAddedCounter(); }
 
 function qa_addLine(vcode, frameIdx, answer) {
+  // Nếu đã có 1 dòng thì thay thế (vì chỉ cho 1 dòng)
   const rows = qa_rows_get();
-  if (rows.length >= QA_MAX_LINES) return false;
-  const ans = String(answer ?? '').trim().slice(0, 100); // BTC: ≤100
-  rows.push({ video:String(vcode).trim(), frame: parseInt(frameIdx,10)||0, answer: ans });
+  const ans = String(answer ?? '').trim().slice(0, 100); // ≤100
+  const newRow = { video:String(vcode).trim(), frame: parseInt(frameIdx,10)||0, answer: ans };
+  if (rows.length === 0) {
+    rows.push(newRow);
+  } else {
+    rows[0] = newRow;
+  }
   qa_rows_set(rows);
   return true;
 }
@@ -331,7 +380,8 @@ function qa_submit() {
 
 const TK_DRAFT_KEY = 'trakeDraft';
 const TK_ROWS_KEY  = 'trakeRows';
-const TK_MAX_LINES = 100;
+// TRAKE: chỉ 1 dòng chốt được phép
+const TK_MAX_LINES = 1;
 
 /** Draft hiện tại */
 function tk_draft_get(){ try { return JSON.parse(localStorage.getItem(TK_DRAFT_KEY) || 'null'); } catch { return null; } }
@@ -376,9 +426,14 @@ function tk_addLineFromDraft() {
   if (!s.video) return alert('Chưa đặt tên video. Hãy Add ít nhất 1 frame để hệ thống ghi video.');
   if (s.frames.some(x => x == null)) return alert('Chưa đủ N frame cho tất cả hành động.');
 
+  // Chỉ cho 1 dòng: nếu đã có thì thay thế
   const rows = tk_rows_get();
-  if (rows.length >= TK_MAX_LINES) return alert('Đã đủ 100 dòng.');
-  rows.push({ video:s.video, frames:s.frames.slice(), N:s.N });
+  const newRow = { video:s.video, frames:s.frames.slice(), N:s.N };
+  if (rows.length === 0) {
+    rows.push(newRow);
+  } else {
+    rows[0] = newRow;
+  }
   tk_rows_set(rows);
 
   // Reset frames để làm dòng kế tiếp (giữ nguyên video/N cho tiện)
@@ -488,15 +543,15 @@ function rebindActionsForMode() {
   }
 
   // 2) Nút Submit — mỗi mode một hành vi
-  let btnSubmit = document.getElementById('btnSubmitCSV');
-  btnSubmit = cloneReplace(btnSubmit);
-  if (btnSubmit) {
-    btnSubmit.addEventListener('click', () => {
-      if (mode === 'kis')   return kis_submit();
-      if (mode === 'qa')    return qa_submit();
-      if (mode === 'trake') return tk_submit_all();
-    });
-  }
+  // let btnSubmit = document.getElementById('btnSubmitCSV');
+  // btnSubmit = cloneReplace(btnSubmit);
+  // if (btnSubmit) {
+  //   btnSubmit.addEventListener('click', () => {
+  //     if (mode === 'kis')   return kis_submit();
+  //     if (mode === 'qa')    return qa_submit();
+  //     if (mode === 'trake') return tk_submit_all();
+  //   });
+  // }
 
   // 3) Nút Add File (đặt tên CSV KIS) — giữ nguyên cho KIS, hiển thị hint cho mode khác
   const btnSetFn = document.getElementById('btnSetFilename');
@@ -738,12 +793,33 @@ function renderDraftPanel() {
   body.innerHTML = '';
 
   if (mode === 'kis') {
-    // KIS: danh sách {vcode, frame_idx}
+    // Hiển thị draft KIS: luôn show current vcode + currentTime * 1000 (ms), sau đó list dòng (tối đa 1)
+    const curV = (window.Sel && window.Sel.vcode) || (window.currentVcode) || '';
+    const videoEl = document.getElementById('videoPlayer');
+    const curTimeSec = videoEl ? (Number(videoEl.currentTime) || 0) : 0;
+    const curTimeMs = Math.round(curTimeSec * 1000);
+
+    // Thẻ thông tin nhanh ở đầu
+    const info = document.createElement('div');
+    info.className = 'text-xs text-slate-600 mb-2';
+    info.innerHTML = `<span class="font-mono">VCODE: ${curV || '—'}</span> &nbsp; <span>time(ms): <b>${curTimeMs}</b></span>`;
+    body.appendChild(info);
+
+    // Danh sách dòng đã add (chỉ 1 dòng được phép)
     const rows = kis_rows_get();
     if (!rows.length) {
-      body.innerHTML = `<div class="text-xs text-slate-500">Chưa có dòng nào. Hãy chọn frame rồi bấm Add.</div>`;
+      const empty = document.createElement('div');
+      empty.className = 'text-xs text-slate-500';
+      empty.innerHTML = 'Chưa có dòng nào. Hãy chọn frame rồi bấm Add. (Hoặc bấm Add từ trang /watch để lấy thời gian hiện tại)';
+      body.appendChild(empty);
+      // Gợi ý cách nộp
+      const tip = document.createElement('div');
+      tip.className = 'text-xs text-slate-500 mt-2';
+      tip.textContent = 'Chỉ được nộp 1 dòng. Dòng mới sẽ thay thế dòng hiện có.';
+      body.appendChild(tip);
       return;
     }
+
     rows.forEach((r, i) => {
       const item = document.createElement('div');
       item.className = 'flex items-center justify-between border rounded px-2 py-1';
@@ -753,11 +829,12 @@ function renderDraftPanel() {
       `;
       body.appendChild(item);
     });
+
     // Gợi ý cách nộp
-    const tip = document.createElement('div');
-    tip.className = 'text-xs text-slate-500';
-    tip.textContent = 'Khi Submit: hệ thống sẽ tự bổ sung từ grid để đủ 100 dòng nếu thiếu.';
-    body.appendChild(tip);
+    const tip2 = document.createElement('div');
+    tip2.className = 'text-xs text-slate-500 mt-2';
+    tip2.textContent = 'Chỉ được nộp 1 dòng. Dòng mới sẽ thay thế dòng hiện có.';
+    body.appendChild(tip2);
 
   } else if (mode === 'qa') {
     // QA: danh sách {video, frame, answer}
@@ -780,7 +857,7 @@ function renderDraftPanel() {
     });
     const tip = document.createElement('div');
     tip.className = 'text-xs text-slate-500';
-    tip.textContent = 'Submit sẽ tải file qa_submission.csv gồm tất cả dòng ở trên.';
+    tip.textContent = 'Chỉ được nộp 1 dòng QA; file sẽ chứa dòng hiện tại.';
     body.appendChild(tip);
 
   } else if (mode === 'trake') {
@@ -836,7 +913,7 @@ function renderDraftPanel() {
 
       const tip = document.createElement('div');
       tip.className = 'text-xs text-slate-500';
-      tip.textContent = 'Submit sẽ tải file trake_submission.csv gồm TẤT CẢ các dòng đã chốt.';
+      tip.textContent = 'Chỉ được nộp 1 dòng TRAKE; dòng mới sẽ thay thế dòng đã chốt.';
       body.appendChild(tip);
     }
   }
@@ -949,7 +1026,7 @@ if (typeof tk_submit_all === 'function') {
     const s = tk_draft_get();
     if (s && s.video && Array.isArray(s.frames) && !s.frames.some(x => x==null)) {
       const addNow = confirm('Draft hiện tại đã đủ frame. Thêm vào danh sách trước khi Submit không?');
-      if (addNow) { rows.push({ video:s.video, frames:s.frames.slice(), N:s.N }); }
+      if (addNow) { rows.push({ video: s.video, frames: s.frames.slice(), N: s.N }); }
     }
     if (!rows.length) return alert('Chưa có dòng nào. Hãy bấm "Add Line" sau khi gán đủ N frame.');
     const lines = rows.map(r => [r.video, ...r.frames].join(', ')).join('\n');
@@ -1081,5 +1158,245 @@ async function tk_submit_all_server() {
   });
 })();
 
+/* ------------------------------------------------------------------
+   Replace "export CSV" submit with direct API submit (KIS / QA / TRAKE)
+   - Uses submitViaAPI already defined above
+   - Intercepts btnSubmit click (capture) to prevent older handlers
+------------------------------------------------------------------ */
+
+async function kis_submit_api() {
+  const rows = kis_rows_get();
+  if (!rows.length) return alert("Chưa có dòng nào (KIS).");
+
+  // Lấy thời gian hiện tại (giây) từ videoPlayer nếu có
+  const videoEl = document.getElementById('videoPlayer');
+  const curTime = videoEl ? (videoEl.currentTime || 0) : 0;
+
+  // Chuyển sang mili-giây
+  const startMs = Math.round(curTime * 1000);
+  const endMs = startMs; // khoảng 0.5s
+
+  const r = rows[0]; // lấy dòng đầu tiên (chỉ 1 dòng được phép)
+  const payload = {
+    answerSets: [{
+      answers: [{
+        mediaItemName: r.vcode,
+        start: startMs,
+        end: endMs
+      }]
+    }]
+  };
+
+  console.log("▶️ Submitting KIS payload:", payload);
+  await submitViaAPI("KIS", payload);
+}
+
+async function qa_submit_api() {
+  const rows = qa_rows_get();
+  if (!rows.length) return alert("Chưa có dòng nào (QA).");
+
+  // Lấy thời gian hiện tại (giây → mili-giây)
+  const videoEl = document.getElementById('videoPlayer');
+  const curTime = videoEl ? (videoEl.currentTime || 0) : 0;
+  const ms = Math.round(curTime * 1000);
+
+  const r = rows[0];
+  // Theo hướng dẫn BTC: QA-<ANSWER>-<VIDEO>-<TIME(ms)>
+  const formattedText = `QA-${r.answer}-${r.video}-${ms}`;
+  const payload = {
+    answerSets: [{
+      answers: [{ text: formattedText }]
+    }]
+  };
+
+  console.log("▶️ Submitting QA payload:", payload);
+  await submitViaAPI("QA", payload);
+}
+
+async function trake_submit_api() {
+  const rows = tk_rows_get();
+  if (!rows.length) return alert("Chưa có dòng nào (TRAKE).");
+
+  const r = rows[0];
+  const formattedText = `TR-${r.video}-${r.frames.join(",")}`; // text: `TR-${r.video}-${r.frames.join(",")}`
+  const payload = {
+    answerSets: [{
+      answers: [{ text: formattedText }]
+    }]
+  };
+
+  console.log("▶️ Submitting TRAKE payload:", payload);
+  await submitViaAPI("TRAKE", payload);
+}
+
+/* Intercept existing Submit button and call API submit instead.
+   Use capture & stopImmediatePropagation so older listeners won't run. */
+document.addEventListener('DOMContentLoaded', () => {
+  const btnSubmit = document.getElementById('btnSubmitCSV');
+  if (!btnSubmit) return;
+  if (btnSubmit.__api_submit_hooked) return;
+  btnSubmit.__api_submit_hooked = true;
+
+  btnSubmit.addEventListener('click', (e) => {
+    // Always intercept to prefer API submission
+    e.stopImmediatePropagation();
+    e.preventDefault();
+
+    const mode = (typeof getMode === 'function') ? getMode() : (localStorage.getItem('__MODE_KEY')||'kis');
+    if (mode === 'kis')   return kis_submit_api();
+    if (mode === 'qa')    return qa_submit_api();
+    if (mode === 'trake') return trake_submit_api();
+
+    alert('⚠️ Hãy chọn một mode hợp lệ: KIS / Q&A / TRAKE.');
+  }, { capture: true });
+});
+/* ============================================================
+ * XEM TRƯỚC (PREVIEW) PAYLOAD TRƯỚC KHI GỬI API
+ * ============================================================ */
+function buildKisPayload() {
+  const rows = kis_rows_get();
+  if (!rows.length) return null;
+
+  const videoEl = document.getElementById('videoPlayer');
+  const curTime = videoEl ? (videoEl.currentTime || 0) : 0;
+  const startMs = Math.round(curTime * 1000);
+  const endMs = startMs;
+
+  const r = rows[0];
+  return {
+    answerSets: [{
+      answers: [{
+        mediaItemName: r.vcode,
+        start: startMs,
+        end: endMs
+      }]
+    }]
+  };
+}
+
+function buildQaPayload() {
+  const rows = qa_rows_get();
+  if (!rows.length) return null;
+  const videoEl = document.getElementById('videoPlayer');
+  const curTime = videoEl ? (videoEl.currentTime || 0) : 0;
+  const ms = Math.round(curTime * 1000);
+  const r = rows[0];
+  return {
+    answerSets: [{
+      answers: [{
+        text: `QA-${r.answer}-${r.video}-${ms}`
+      }]
+    }]
+  };
+}
+
+function buildTrakePayload() {
+  const rows = tk_rows_get();
+  if (!rows.length) return null;
+  const r = rows[0];
+  return {
+    answerSets: [{
+      answers: [{
+        text: `TR-${r.video}-${r.frames.join(",")}`
+      }]
+    }]
+  };
+}
+
+/* Khi bấm Preview */
+document.addEventListener('DOMContentLoaded', () => {
+  const btnPreview = document.getElementById('btnPreviewAPI');
+  if (!btnPreview) return;
+  btnPreview.addEventListener('click', () => {
+    const mode = (typeof getMode === 'function') ? getMode() : 'kis';
+    let payload = null;
+    if (mode === 'kis') payload = buildKisPayload();
+    else if (mode === 'qa') payload = buildQaPayload();
+    else if (mode === 'trake') payload = buildTrakePayload();
+
+    if (!payload) return alert('⚠️ Không có dữ liệu để xem trước.');
+
+    // Hiển thị hộp thoại JSON đẹp
+    const jsonText = JSON.stringify(payload, null, 2);
+    console.log("📦 Preview payload:", payload);
+
+    const win = window.open('', '_blank', 'width=600,height=500,scrollbars,resizable');
+    win.document.write(`
+      <html><head><title>Preview ${mode.toUpperCase()} Payload</title></head>
+      <body style="font-family: monospace; background: #111; color: #0f0; padding: 1em;">
+        <h3>${mode.toUpperCase()} Payload Preview</h3>
+        <pre>${jsonText.replace(/[<>&]/g, s => ({
+          '<':'&lt;', '>':'&gt;', '&':'&amp;'
+        }[s]))}</pre>
+        <button onclick="window.close()" style="margin-top:1em;">Close</button>
+      </body></html>
+    `);
+    win.document.close();
+  });
+});
+async function searchOCRQuery() {
+  const q = document.getElementById("ocrQuery").value.trim();
+  if (!q) {
+    alert("Vui lòng nhập từ khóa OCR!");
+    return;
+  }
+
+  // Chuyển sang trang /ocrsearch như /textsearch
+  window.location.href = `/ocrsearch?textquery=${encodeURIComponent(q)}`;
+}
+
+document.getElementById("btnSearchOCR").addEventListener("click", async () => {
+  const q = document.getElementById("ocrQuery").value.trim();
+  if (!q) return alert("Vui lòng nhập từ khóa OCR!");
+
+  const resultDiv = document.getElementById("ocrResults");
+  resultDiv.innerHTML = `<p>🔎 Đang tìm kiếm từ khóa: <b>${q}</b>...</p>`;
+
+  try {
+    const res = await fetch(`/search_ocr?q=${encodeURIComponent(q)}`);
+    const data = await res.json();
+
+    if (data.error) {
+      resultDiv.innerHTML = `<p style="color:red">${data.error}</p>`;
+      return;
+    }
+
+    if (data.total === 0) {
+      resultDiv.innerHTML = `<p>❌ Không tìm thấy kết quả cho "${q}".</p>`;
+      return;
+    }
+
+    let html = `<p>✅ Tìm thấy ${data.total} khung hình chứa "${q}":</p>`;
+    html += `<div class="grid grid-cols-5 gap-2 mt-2">`;
+
+    for (const item of data.results) {
+      html += `
+        <div class="p-1 border rounded shadow hover:scale-105 transition">
+          <img src="${item.img}" alt="${item.key}" class="rounded mb-1">
+          <p class="text-xs">${item.key}</p>
+          <p class="text-[10px] text-gray-500">${item.text}</p>
+        </div>`;
+    }
+    html += "</div>";
+    resultDiv.innerHTML = html;
+
+  } catch (err) {
+    console.error(err);
+    resultDiv.innerHTML = `<p style="color:red">Lỗi khi tìm kiếm OCR!</p>`;
+  }
+});
+function submitSearch() {
+  const q = document.getElementById("textquery").value.trim();
+  const type = document.querySelector('input[name="search_type"]:checked').value;
+  if (!q) return false;
+
+  // Nếu người dùng chọn “OCR” thì chuyển hướng sang /ocrsearch
+  if (type === "ocr") {
+    window.location.href = `/ocrsearch?textquery=${encodeURIComponent(q)}`;
+  } else {
+    window.location.href = `/textsearch?textquery=${encodeURIComponent(q)}&search_type=${type}`;
+  }
+  return false; // chặn form submit mặc định
+}
 
 

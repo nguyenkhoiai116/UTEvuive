@@ -209,7 +209,7 @@ def main():
     print(f"Expected (từ CSV): {total_expected}")
     print(f"Present  (thư mục): {total_present}")
     print(f"Missing           : {total_missing}")
-    print(f"Orphan (dư)       : {total_orphan}")
+    print(f"Orphan (dư)       : {total_orphan}")    
     print(f"\nBáo cáo:")
     print(f"  - Missing: {missing_csv}")
     print(f"  - Orphan : {orphan_csv}")

@@ -1,4 +1,3 @@
-import bisect
 from flask import Flask, render_template, Response, request, send_file, jsonify, abort, current_app, send_from_directory, url_for, make_response, redirect  # import các hàm Flask
 from pathlib import Path                                            # chuẩn hoá đường dẫn
 import json                                                         # đọc file JSON
@@ -9,6 +8,7 @@ from functools import lru_cache
 import io, csv                          # ghi CSV vào bộ nhớ
 from datetime import datetime           # fallback tên file
 from bisect import bisect_left          # tìm phần tử gần nhất
+import bisect
 from utils.object_index import ObjectIndex  # CHỈ THÊM
 
 # ====== Khởi tạo app & đường dẫn gốc ======
@@ -17,6 +17,15 @@ BASE = Path(__file__).resolve().parent                              # thư mục
 MAP_DIR   = BASE / "data" / "map_keyframes"                         # chứa các CSV vcode.csv
 VIDEOS_RT = BASE / "data" / "videos"                                # gốc thư mục videos
 os.environ['CUDA_VISIBLE_DEVICES'] = '0'                            # chọn GPU nếu cần (không bắt buộc)
+# 🧠 Nạp file OCR một lần khi khởi động
+OCR_JSON_PATH = Path("data/ocr_all.json")
+if OCR_JSON_PATH.exists():
+    with open(OCR_JSON_PATH, "r", encoding="utf-8") as f:
+        OCR_DB = json.load(f)
+    print(f"✅ OCR database loaded: {len(OCR_DB)} entries")
+else:
+    OCR_DB = {}
+    print("⚠️ OCR database not found! Please ensure data/ocr_all.json exists")
 
 # ====== Tải mapping ID->path ảnh ======
 try:                                                                # cố gắng mở image_path.json
@@ -116,7 +125,7 @@ def _video_code_from_path(p: str) -> str:
 #   ".../020.jpg" -> 20
 def _frame_no_from_path(p: str) -> int:
     try:
-        name = Path(p).stem
+        name = Path(p).stem # tên file không có đuôi
         m = re.search(r'(\d+)$', name)
         return int(m.group(1)) if m else -1
     except Exception:
@@ -135,10 +144,10 @@ def group_by_video(items):
         obj = dict(r)
         obj["video"] = vcode
         obj["frame"] = _frame_no_from_path(path)
-        bucket.setdefault(vcode, []).append(obj)
+        bucket.setdefault(vcode, []).append(obj) 
 
     for k in bucket:
-        bucket[k].sort(key=lambda x: (x.get("frame", -1), x.get("id", 0)))
+        bucket[k].sort(key=lambda x: (x.get("frame", -1), x.get("id", 0))) 
 
     # Trả list để template duyệt ổn định theo thứ tự xuất hiện
     return list(bucket.items())
@@ -488,6 +497,85 @@ def textsearch():
                            results=out, groups=groups, total=total, elapsed=0,
                            page=idx, has_more=has_more, ui=ui)
 
+def normalize_ocr_text(s: str) -> str:
+    """Chuẩn hóa text OCR: bỏ hết khoảng trắng, xuống dòng, tab, giữ chữ thường."""
+    return re.sub(r"\s+", "", s.lower().strip())
+
+@app.route("/search_ocr")
+def search_ocr():
+    """Tìm kiếm OCR text trong keyframes (bỏ khoảng trắng khi so khớp)"""
+    q_raw = (request.args.get("q") or "").strip().lower()
+    if not q_raw:
+        return jsonify({"error": "missing query"}), 400
+
+    q_norm = normalize_ocr_text(q_raw)
+    matches = []
+
+    for k, v in OCR_DB.items():
+        v_norm = normalize_ocr_text(v)
+        if q_norm in v_norm:
+            matches.append({
+                "key": k,
+                "text": v,
+                # ⚠️ sửa lại tên route đúng với app của bạn: 'get_img' chứ không phải 'get_image'
+                "img": url_for("get_img", fpath=f"data/keyframes/{k}.jpg")
+            })
+
+    return jsonify({
+        "query": q_raw,
+        "total": len(matches),
+        "results": matches[:200]
+    })
+
+@app.route("/ocrsearch", methods=["GET"])
+def ocrsearch():
+    """
+    Tìm kiếm bằng OCR text (từ file ocr_all.json) và hiển thị grid kết quả
+    """
+    q = (request.args.get("textquery") or "").strip().lower()
+    if not q:
+        return render_template("home.html",
+                               results=[], total=0, elapsed=0,
+                               page=0, has_more=False,
+                               ui={"textquery": q, "search_type": "ocr", "topk": 100})
+
+    # 🔍 Lọc kết quả OCR
+    matches = []
+    for k, v in OCR_DB.items():
+        if q in v.lower():
+            parts = k.split("_")
+            vcode = "_".join(parts[:2]) if len(parts) >= 2 else "unknown"
+            try:
+                n = int(parts[-1])
+            except:
+                n = -1
+            bucket = _keyframe_bucket(vcode)
+            img_path = f"data/keyframes/{bucket}/{vcode}/{n:03d}.jpg"
+
+            # tìm ID nội bộ để gắn nút Add / Similar
+            path_norm = _normalize_path(img_path)
+            PATH2ID = _ensure_PATH2ID()
+            imgid = PATH2ID.get(path_norm, None)
+
+            matches.append({
+                "id": imgid or 0,
+                "path": img_path,
+                "score": 0.0,
+                "ocr": v,
+                "frame": n,
+                "video": vcode
+            })
+
+    groups = group_by_video(matches)
+    return render_template("home.html",
+                           results=matches,
+                           groups=groups,
+                           total=len(matches),
+                           elapsed=0,
+                           page=0,
+                           has_more=False,
+                           ui={"textquery": q, "search_type": "ocr", "topk": 100})
+
 # ====== Route: Trả file ảnh theo path tương đối ======
 @app.route("/get_img", methods=["GET"])
 def get_img():
@@ -519,8 +607,8 @@ def get_video():
     vcode = (request.args.get("vcode") or "").strip()
     if not vcode:
         abort(400, "Missing vcode")
-    bucket = _video_bucket(vcode)
-    fpath = VIDEOS_RT / bucket / f"{vcode}.mp4"
+    bucket = _video_bucket(vcode) # từ L21_V001 -> Videos_L21       
+    fpath = VIDEOS_RT / bucket / f"{vcode}.mp4" 
     if not fpath.exists():
         abort(404, "Video not found")
     return send_file(fpath, mimetype="video/mp4", conditional=True)
@@ -705,11 +793,6 @@ def export_qa_csv():
         return resp
     except Exception as e:
         return make_response(f"Export QA error: {e}", 400)
-
-
-# =========================
-# (NEW) /export/trake
-# =========================
 @app.post("/export/trake")
 def export_trake_csv():
     """
